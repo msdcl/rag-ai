@@ -1,0 +1,19 @@
+# Runtime dependencies. For reproducible installs see requirements.lock (pip freeze of a known-good env).
+# Source of truth for version ranges is pyproject.toml ([project].dependencies).
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+pydantic-settings>=2.2
+langchain>=0.1.16
+langchain-openai>=0.1.3
+langchain-core>=0.1.45
+openai>=1.20
+chromadb>=0.4.24
+sqlglot>=23.0
+tenacity>=8.2
+structlog>=24.1
+slowapi>=0.1.9
+python-dotenv>=1.0
+Faker>=24.0
+PyYAML>=6.0
+eval-type-backport>=0.2; python_version < '3.10'

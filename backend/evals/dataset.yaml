@@ -1,0 +1,45 @@
+# Golden evaluation set for the NL-to-SQL pipeline.
+#
+# Each case asserts on outcomes that are stable regardless of the exact SQL the
+# model writes:
+#   expect_tables   - tables that retrieval SHOULD surface (retrieval recall)
+#   min_rows        - lower bound on returned rows (execution sanity)
+#   expect_columns  - substrings that should appear among result columns (optional)
+#   visualization   - expected auto-chosen visualization (optional)
+#
+# Offline runs use the scripted LLM (deterministic SQL); live runs (--live) use
+# the real model. Retrieval is always exercised for real (against the fake or
+# OpenAI embedder depending on mode).
+
+cases:
+  - id: top_customers
+    question: "top 5 customers by total spend"
+    expect_tables: [customers, orders]
+    min_rows: 1
+    expect_columns: [revenue]
+    visualization: bar
+
+  - id: orders_by_status
+    question: "orders by status"
+    expect_tables: [orders]
+    min_rows: 1
+    expect_columns: [status, order_count]
+    visualization: pie
+
+  - id: average_order_value
+    question: "average order value"
+    expect_tables: [orders]
+    min_rows: 1
+    visualization: number
+
+  - id: products_per_category
+    question: "how many products are in each category"
+    expect_tables: [products, categories]
+    min_rows: 1
+    expect_columns: [product_count]
+
+  - id: customer_count
+    question: "how many customers do we have in total"
+    expect_tables: [customers]
+    min_rows: 1
+    visualization: number

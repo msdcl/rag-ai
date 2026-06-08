@@ -1,0 +1,93 @@
+"""Application configuration.
+
+All runtime configuration is centralised here and validated at startup via
+``pydantic-settings``. The service *fails fast* on missing/invalid values rather
+than discovering them deep inside a request handler.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/ root (this file lives at backend/app/config.py)
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    """Strongly-typed application settings sourced from environment / ``.env``."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(BACKEND_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- OpenAI ---
+    # Optional so the app can boot in offline/test mode; required only when the
+    # live OpenAI adapters are actually constructed (validated in the container).
+    openai_api_key: str | None = Field(default=None)
+    llm_model: str = "gpt-4o-mini"
+    embedding_model: str = "text-embedding-3-small"
+
+    # --- Server ---
+    host: str = "0.0.0.0"
+    port: int = 8000
+    cors_origins: str = "http://localhost:5173"
+
+    # --- RAG / retrieval ---
+    retrieval_top_k: int = Field(default=5, ge=1, le=25)
+
+    # --- Safety / limits ---
+    max_question_chars: int = Field(default=1000, ge=1, le=10_000)
+    query_row_limit: int = Field(default=500, ge=1, le=10_000)
+    sql_statement_timeout_ms: int = Field(default=5000, ge=100, le=60_000)
+    llm_timeout_seconds: float = Field(default=30.0, gt=0)
+    llm_max_retries: int = Field(default=3, ge=0, le=10)
+
+    # --- Storage ---
+    data_dir: str = "data"
+
+    # --- Logging ---
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, value: str) -> str:
+        allowed = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
+        upper = value.upper()
+        if upper not in allowed:
+            raise ValueError(f"log_level must be one of {sorted(allowed)}")
+        return upper
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """CORS origins parsed from the comma-separated env value."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def data_path(self) -> Path:
+        """Absolute path to the data directory (created on demand by callers)."""
+        path = Path(self.data_dir)
+        return path if path.is_absolute() else BACKEND_ROOT / path
+
+    @property
+    def sqlite_path(self) -> Path:
+        """Filesystem location of the sample ecommerce SQLite database."""
+        return self.data_path / "ecommerce.db"
+
+    @property
+    def chroma_path(self) -> Path:
+        """Persistence directory for the Chroma vector store."""
+        return self.data_path / "chroma"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings singleton (cached)."""
+    return Settings()

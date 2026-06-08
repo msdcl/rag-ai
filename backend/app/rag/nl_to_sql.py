@@ -1,0 +1,58 @@
+"""Natural-language -> SQL generation.
+
+Builds a hardened prompt from the *retrieved* table schemas plus the user's
+question and asks the LLM for a single SELECT. The prompt is constructed so the
+schema text is clearly delimited data, the rules are fixed, and the model is told
+to emit only SQL.
+"""
+
+from __future__ import annotations
+
+from langchain_core.prompts import ChatPromptTemplate
+
+from app.ports.llm import ChatResult, LLMClient
+from app.ports.vector_store import ScoredDocument
+
+_SYSTEM = """You are an expert data analyst that writes {dialect} SQL.
+Follow these rules strictly:
+1. Output a SINGLE read-only SELECT statement and nothing else.
+2. Never write INSERT, UPDATE, DELETE, DROP, ALTER, PRAGMA or multiple statements.
+3. Only use the tables and columns described in the provided schema. Do not invent names.
+4. Prefer explicit JOINs using the documented foreign keys.
+5. Always include a LIMIT clause (use a small sensible limit unless the question implies otherwise).
+6. When the question asks for a breakdown ("by ..."), a ranking ("top/most/least"),
+   or a trend ("over time", "monthly/daily"), return AGGREGATED results using
+   GROUP BY (and ORDER BY) rather than raw rows.
+7. Do not wrap the SQL in markdown fences or add commentary.
+Return only the SQL query."""
+
+_USER = """Database schema (only these tables exist):
+{schema_block}
+
+Question: {question}
+
+SQL:"""
+
+_PROMPT = ChatPromptTemplate.from_messages([("system", _SYSTEM), ("user", _USER)])
+
+
+def _format_schema_block(schemas: list[ScoredDocument]) -> str:
+    return "\n\n".join(doc.document for doc in schemas)
+
+
+def generate_sql(
+    llm: LLMClient,
+    *,
+    question: str,
+    schemas: list[ScoredDocument],
+    dialect: str,
+) -> ChatResult:
+    """Generate SQL for ``question`` grounded in the retrieved ``schemas``."""
+    messages = _PROMPT.format_messages(
+        dialect=dialect,
+        schema_block=_format_schema_block(schemas),
+        question=question,
+    )
+    system = messages[0].content
+    user = messages[1].content
+    return llm.complete(system=str(system), user=str(user))

@@ -1,0 +1,24 @@
+# Full-stack local run: backend API + nginx-served frontend.
+#   OPENAI_API_KEY=sk-... docker compose up --build
+services:
+  backend:
+    build: ./backend
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in your environment}
+      CORS_ORIGINS: http://localhost:8080
+      LOG_JSON: "true"
+    ports:
+      - "8000:8000"
+    # Persist the vector store / embedding cache across restarts.
+    volumes:
+      - backend_data:/app/data
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  backend_data:
