@@ -1,0 +1,224 @@
+# QueryPilot — Build Backlog & Learning Map
+
+> Tasks derived from `QueryPilot-product-roadmap.md`. Each release has **Tasks** (what to build) and **Concepts** (what to learn while building it). Work top-to-bottom; check items off as you go.
+>
+> Suggested early order: **v0.1 → v0.2 → v0.5**, then fill in v0.3, v0.4, v0.6, v0.7, v1.0.
+
+---
+
+## Legend
+- `[ ]` not started · `[~]` in progress · `[x]` done
+- **Concept** lines = learn alongside; ✅ means you can answer the interview question for it.
+
+---
+
+## 📍 You are here (audit as of 2026-07-03)
+
+Read of the actual backend. **Built stack ≠ roadmap target stack** — this shapes what's "done":
+
+| Layer | You built | Roadmap targets |
+|---|---|---|
+| LLM | OpenAI (gpt-4o-mini) | Gemini / Groq |
+| Vectors | ChromaDB | Supabase **pgvector** |
+| Database | SQLite (read-only file) | Postgres + **RLS** |
+| Hosting | localhost / docker-compose | HF Spaces / Streamlit Cloud (public URL) |
+| Tracing | in-process `/metrics` + JSON logs | Langfuse Cloud |
+
+**Snapshot by release:**
+- **v0.1** — ✅ mostly done (UI→API→LLM→SQL→table, retrieval-grounded, structured output). ❌ not deployed to a public URL. On OpenAI, not Gemini.
+- **v0.2** — ✅ real execution accuracy now live: golden set has reference SQL, harness compares *result sets* (value-only multiset, float-tolerant, order-aware), comparator unit-tested, CI-gated. Only LLM-as-judge (optional) left.
+- **v0.3** — 🟡 base RAG + incremental indexing + ✅ **hybrid search** (vector + BM25, RRF fusion). ❌ still: reranker, sample column values, compact schema (M-Schema), dynamic few-shot.
+- **v0.4** — ❌ not started. Single-shot generation, no repair loop.
+- **v0.5** — 🟡 strong *SQL-safety* half: AST allowlist gate + read-only engine + LIMIT/timeout/row-cap. ❌ RLS tenant isolation, PII masking, injection test-set, EXPLAIN cost guard, dedicated audit log.
+- **v0.6** — 🟡 basic observability (aggregate cost/latency, `/metrics`). ❌ Langfuse, per-stage/per-tenant traces, semantic cache, model routing.
+- **v0.7 / v1.0** — ❌ not started.
+
+**Known bug:** ~~[nl_to_sql.py:36](backend/app/rag/nl_to_sql.py#L36) — stray `what ` leaks into every prompt.~~ ✅ fixed 2026-07-03 (41 tests green).
+
+**Stack decision (2026-07-03):** ✅ **Stay on SQLite / Chroma / OpenAI** for learning velocity. Implications for the roadmap:
+- Most concepts are *unaffected* — hybrid search, reranking, agent loop, evals, semantic cache, routing, fine-tuning, MCP all build fine on this stack.
+- **Hybrid search (v0.3):** do it in-process — Chroma vector results + a keyword/BM25 pass over schema text, fused with reciprocal rank fusion. Same concept, no pgvector needed.
+- **Tenant isolation (v0.5):** true DB-enforced RLS needs Postgres — the *one* genuinely blocked item. Adapt with app-level tenant scoping and/or per-tenant SQLite files, and learn RLS conceptually (still answer the interview Q). Revisit if you ever migrate.
+- **Public deploy:** NOT blocked — SQLite + Chroma deploy fine to HF Spaces (bake the DB into the image). Keep the "live URL" goal.
+
+**Recommended next moves:** (1) fix the prompt bug, (2) finish v0.2 properly (reference-SQL + result-set execution accuracy) — everything downstream is measured on it, (3) then pick up v0.3 hybrid search or v0.4 agent loop.
+
+---
+
+## v0.1 — "Hello, Query" (MVP, live on day one)
+**Goal:** a stranger opens a URL and gets one real question answered.
+
+### Tasks
+- [x] React chat UI → FastAPI endpoint
+- [x] FastAPI → LLM call that returns SQL as **structured output** *(OpenAI, not Gemini)*
+- [x] Ground generation in schema *(retrieved, not dumped — already ahead of the roadmap here)*
+- [x] Execute returned SQL, render result table
+- [x] Set low temperature for determinism
+- [ ] Deploy to a public URL (HF Spaces / Streamlit Cloud) — **day one** ← biggest v0.1 gap
+- [~] Smoke test single-table question *(`scripts/live_smoke.py` exists; not against a public URL)*
+
+### Concepts to learn
+- [ ] LLM APIs & how a request is shaped (system/user, params)
+- [ ] Prompt engineering basics
+- [ ] Structured outputs (schema-constrained, not regex parsing)
+- [ ] Tokens & context windows
+- [ ] Decoding params (temperature/top-p) → why low temp here
+- [ ] **Interview:** Why prompt before fine-tuning? · How to get reliable structured output? · What limits how much schema you can include (lost-in-the-middle)?
+
+---
+
+## v0.2 — "Eval Harness" (quality you can prove)
+**Goal:** stop guessing whether a change helped. Build **before** adding features.
+
+### Tasks
+- [x] Golden set with **reference SQL** per case *(`evals/dataset.yaml` — each case now has a trusted `reference_sql` + optional `ordered` flag)*
+- [x] **Validity** metric (does the SQL run?)
+- [x] **Execution accuracy** = result set matches the **reference SQL's** result *(value-only multiset comparator in `run_evals.py`; column-name- & order-agnostic, float-tolerant; `ordered` for rankings — done 2026-07-03)*
+- [x] Comparator pinned by unit tests *(`tests/unit/test_eval_comparator.py`, 6 cases)*
+- [x] Wire the harness into GitHub Actions CI
+- [x] Make CI **fail the build** on regression *(non-zero exit under thresholds)*
+- [ ] (Optional) LLM-as-judge for open-ended cases, with a rubric
+
+### Concepts to learn
+- [ ] Evaluation of LLM features (offline golden set + CI)
+- [ ] Execution accuracy vs exact-match
+- [ ] LLM-as-judge + its risks (bias, inconsistency, cost) and calibration
+- [ ] Regression testing for prompts
+- [ ] Benchmarks: Spider, BIRD
+- [ ] **Interview:** How do you evaluate an LLM feature? · Why is string match wrong for SQL? · What is LLM-as-judge and its risks?
+
+---
+
+## v0.3 — "Smart Context" (RAG + schema linking)
+**Goal:** work on a real, wide schema without blowing the context window.
+
+### Tasks
+- [x] Retrieve relevant tables instead of schema-dumping *(embed→vector search, scoped per DB; on Chroma not pgvector)*
+- [x] Incremental content-hash indexing *(bonus, not in roadmap — `indexer.py`)*
+- [x] **Hybrid search** (keyword + vector) *(dense vector + in-process BM25, fused with Reciprocal Rank Fusion — `app/rag/hybrid.py` + `retriever.py`; unit-tested; `hybrid_search`/`rrf_k` config flags — done 2026-07-03)*
+- [ ] Add a **reranker** over retrieved candidates
+- [ ] Include a few sample column values in context
+- [ ] Compact schema representation (research **M-Schema**)
+- [ ] **Dynamic few-shot:** retrieve k most-similar past questions as examples
+- [ ] Prove on harness: accuracy ↑ AND tokens/query ↓ on a wide-schema test set
+
+### Concepts to learn
+- [ ] Embeddings
+- [ ] Chunking strategies
+- [ ] Vector vs hybrid search (reciprocal rank fusion)
+- [ ] Reranking
+- [ ] Context engineering (vs prompt engineering)
+- [ ] Schema linking
+- [ ] **Interview:** Walk me through your RAG pipeline · Vector vs hybrid search? · What is context engineering?
+
+---
+
+## v0.4 — "The Agent" (self-correcting)
+**Goal:** answer multi-step questions single-shot generation gets wrong.
+
+### Tasks
+- [ ] Build a reason→act→observe loop (generate SQL → dry-run `EXPLAIN`/sandbox execute)
+- [ ] On DB error, feed error back into context and regenerate
+- [ ] Cap iterations / cost (max-retry guard)
+- [ ] Decompose complex questions into sub-queries (research **DIN-SQL**, **MAC-SQL**)
+- [ ] **Self-consistency:** sample N candidates, pick by execution agreement
+- [ ] Demo: a question that fails zero-shot now recovers via the loop (show trace)
+
+### Concepts to learn
+- [ ] Agents (reason→act→observe)
+- [ ] Tool / function calling
+- [ ] Planning & decomposition
+- [ ] Reflection / error-driven repair
+- [ ] Self-consistency
+- [ ] **Interview:** What makes it an "agent" vs a prompt? · How do you handle tool failures? · Multi-agent vs single agent?
+
+---
+
+## v0.5 — "Trust & Safety" (fintech-grade — your signature)
+**Goal:** safe to point at real, multi-tenant data. The showstopper.
+
+### Tasks
+- [x] **Read-only** enforcement + statement allowlist *(sqlglot AST gate + `mode=ro` engine — defence in depth, `validator.py` + `sqlite_engine.py`)*
+- [ ] **Tenant isolation** — ⚠️ true Postgres RLS is blocked on the SQLite stack. Adapt: app-level tenant scoping / per-tenant SQLite files; learn RLS conceptually for the interview Q. *(today: per-DB namespacing — NOT enforced isolation)*
+- [~] Cost guards: `LIMIT` forced + row cap + statement timeout done; ❌ full-scan rejection + `EXPLAIN` cost pre-check
+- [ ] **PII masking** on sensitive columns
+- [~] **Prompt-injection defence:** schema delimited as data + fixed rules present; ❌ no explicit injection handling/test-set
+- [~] **Audit log:** structured JSON logs + correlation id exist; ❌ no dedicated question→SQL→user trail
+- [ ] Red-team test set fully blocked + logged + tested in CI
+
+### Concepts to learn
+- [ ] AI security fundamentals
+- [ ] Prompt injection & defences
+- [ ] OWASP LLM Top 10
+- [ ] Guardrails
+- [ ] Least-privilege & multi-tenant isolation (RLS)
+- [ ] **Interview:** What's prompt injection & how to defend? · How do you guarantee tenant isolation? · Name OWASP LLM Top 10 risks → mapped to your controls.
+
+---
+
+## v0.6 — "Production Brain" (observability + cost)
+**Goal:** run it like production — know what every query cost and where quality dropped.
+
+### Tasks
+- [~] Cost/latency accounting — aggregate `/metrics` + per-request token/cost/latency done; ❌ not Langfuse, not per-stage
+- [ ] **Langfuse tracing** across every stage (retrieval, generation, repair loop)
+- [ ] Track latency + token cost per stage, **per tenant**
+- [ ] **Semantic cache** for repeated/similar questions *(note: existing on-disk embedding cache is a different thing)*
+- [ ] **Model routing / cascade:** cheap model for simple lookups, escalate for hard ones, with fallback
+- [ ] Dashboard answering "what did each tenant cost, where did latency/quality drop?"
+
+### Concepts to learn
+- [ ] LLMOps
+- [ ] Observability / tracing
+- [ ] Semantic caching (vs exact cache)
+- [ ] Model routing & cascades
+- [ ] Cost/latency optimization
+- [ ] **Interview:** How do you monitor an LLM app? · Cut cost without losing quality? · Semantic vs normal cache?
+
+---
+
+## v0.7 — "Make vs Buy" (fine-tuning, decided by data)
+**Goal:** prove whether a custom model beats prompting — with numbers.
+
+### Tasks
+- [ ] Collect logged `(question, correct-SQL)` pairs as training data
+- [ ] LoRA fine-tune a small open model
+- [ ] A/B vs prompted frontier model on the **same eval harness** (accuracy/latency/cost)
+- [ ] Serve the winner (vLLM or hosted open-model endpoint)
+- [ ] State the make-vs-buy verdict with numbers
+
+### Concepts to learn
+- [ ] Fine-tuning
+- [ ] LoRA / PEFT
+- [ ] Fine-tune vs RAG vs prompt decision framework
+- [ ] Inference & serving
+- [ ] **Interview:** When fine-tune vs RAG vs prompt? · What is LoRA/PEFT? · How did you know fine-tuning helped?
+
+---
+
+## v1.0 — "Open Platform" (MCP + polish)
+**Goal:** make the engine a tool anything can drive; ship the public demo properly.
+
+### Tasks
+- [ ] Expose QueryPilot as an **MCP server** with tools: `list_schema`, `nl_to_sql`, `run_safe_query`
+- [ ] Public live demo + metrics page in the app
+- [ ] README leading with a "Try it live" link at the top
+
+### Concepts to learn
+- [ ] MCP (Model Context Protocol)
+- [ ] Productization & API design for AI
+- [ ] **Interview:** What is MCP & why does it matter? · How would others integrate your engine?
+
+---
+
+## Cross-cutting: Deployment & Monitoring (ongoing)
+- [ ] Supabase Postgres (pgvector + RLS), Mumbai region
+- [ ] Gemini/Groq keys as **secrets** (never in code)
+- [ ] HF Spaces (Docker SDK) or Streamlit Cloud public URL
+- [ ] Langfuse Cloud hobby tier
+- [ ] GitHub Actions: eval harness on push + keep-warm cron ping
+- [ ] Monitoring surface: quality (exec accuracy + drift), reliability (validity, repair success), cost/latency (tokens & ₹ per query/tenant, p50/p95, cache-hit), safety (blocked attacks), routing (% cheap vs escalated)
+
+---
+
+*North-star metric: trusted answers per week = queries that ran successfully AND passed safety + correctness checks.*

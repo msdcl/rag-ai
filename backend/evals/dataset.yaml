@@ -1,19 +1,39 @@
 # Golden evaluation set for the NL-to-SQL pipeline.
 #
-# Each case asserts on outcomes that are stable regardless of the exact SQL the
-# model writes:
-#   expect_tables   - tables that retrieval SHOULD surface (retrieval recall)
-#   min_rows        - lower bound on returned rows (execution sanity)
-#   expect_columns  - substrings that should appear among result columns (optional)
-#   visualization   - expected auto-chosen visualization (optional)
+# Each case carries:
+#   question        - the natural-language input
+#   reference_sql   - a TRUSTED, hand-written query. Its result set is the
+#                     ground truth. Execution accuracy = does the model's result
+#                     set match this one? (value-only multiset; column names and
+#                     row order ignored unless `ordered: true`). This is the
+#                     Spider/BIRD-style metric: we compare RESULTS, not SQL text,
+#                     because many different SQL strings give the same answer.
+#   ordered         - (optional) require row order to match too. Use for ranking
+#                     / "top N" / "over time" questions where order is the answer.
+#   expect_tables   - tables retrieval SHOULD surface (retrieval recall)
 #
-# Offline runs use the scripted LLM (deterministic SQL); live runs (--live) use
-# the real model. Retrieval is always exercised for real (against the fake or
-# OpenAI embedder depending on mode).
+# The following are SOFT checks (reported as notes, never gate the build) kept
+# for signal; the hard execution-accuracy gate is the reference_sql match above:
+#   min_rows        - lower bound on returned rows (execution sanity)
+#   expect_columns  - substrings that should appear among result columns
+#   visualization   - expected auto-chosen visualization
+#
+# NOTE ON UNORDERED + LIMIT: a `LIMIT` without a total ordering makes "which N
+# rows" ambiguous, so every case here is either a full aggregate or has a
+# deterministic ORDER BY. Keep new cases the same way or the metric gets flaky.
+#
+# Offline runs use the scripted LLM (deterministic SQL identical to the
+# reference, so they match trivially and stay green); the metric earns its keep
+# in `--live`, where the real model's SQL is compared against these references.
 
 cases:
   - id: top_customers
     question: "top 5 customers by total spend"
+    reference_sql: >
+      SELECT c.name, SUM(o.total) AS revenue
+      FROM customers c JOIN orders o ON o.customer_id = c.id
+      GROUP BY c.id ORDER BY revenue DESC LIMIT 5
+    ordered: true
     expect_tables: [customers, orders]
     min_rows: 1
     expect_columns: [revenue]
@@ -21,6 +41,8 @@ cases:
 
   - id: orders_by_status
     question: "orders by status"
+    reference_sql: >
+      SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status
     expect_tables: [orders]
     min_rows: 1
     expect_columns: [status, order_count]
@@ -28,18 +50,26 @@ cases:
 
   - id: average_order_value
     question: "average order value"
+    reference_sql: >
+      SELECT AVG(total) AS avg_order_value FROM orders
     expect_tables: [orders]
     min_rows: 1
     visualization: number
 
   - id: products_per_category
     question: "how many products are in each category"
+    reference_sql: >
+      SELECT cat.name, COUNT(p.id) AS product_count
+      FROM categories cat JOIN products p ON p.category_id = cat.id
+      GROUP BY cat.id ORDER BY product_count DESC
     expect_tables: [products, categories]
     min_rows: 1
     expect_columns: [product_count]
 
   - id: customer_count
     question: "how many customers do we have in total"
+    reference_sql: >
+      SELECT COUNT(*) AS customer_count FROM customers
     expect_tables: [customers]
     min_rows: 1
     visualization: number

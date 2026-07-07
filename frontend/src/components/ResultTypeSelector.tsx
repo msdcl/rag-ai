@@ -18,8 +18,14 @@ interface Props {
 export function ResultTypeSelector({ value, onChange, disabled }: Props) {
   return (
     <div>
-      <span className="block text-sm font-medium text-slate-700">Result type</span>
-      <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Result type">
+      <span className="block font-mono text-[11px] uppercase tracking-eyebrow text-ink-soft">
+        Render as
+      </span>
+      <div
+        className="mt-2 grid grid-cols-3 gap-px overflow-hidden rounded border border-line bg-line"
+        role="radiogroup"
+        aria-label="Result type"
+      >
         {OPTIONS.map((option) => {
           const active = option.value === value;
           return (
@@ -31,10 +37,10 @@ export function ResultTypeSelector({ value, onChange, disabled }: Props) {
               disabled={disabled}
               onClick={() => onChange(option.value)}
               className={
-                "rounded-full px-3 py-1 text-sm font-medium transition disabled:opacity-60 " +
+                "px-2 py-2 font-mono text-xs transition disabled:opacity-50 " +
                 (active
-                  ? "bg-indigo-600 text-white"
-                  : "bg-white text-slate-600 ring-1 ring-slate-300 hover:bg-slate-100")
+                  ? "bg-ink text-surface"
+                  : "bg-surface text-ink-soft hover:bg-paper hover:text-ink")
               }
             >
               {option.label}

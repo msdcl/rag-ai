@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from "react";
 import type { QueryResponse } from "../api/types";
 
 interface Props {
@@ -12,53 +13,111 @@ interface Props {
 export function SqlDisplay({ response }: Props) {
   const { usage } = response;
   return (
-    <div className="space-y-3">
-      <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Retrieved tables (RAG)
+    <div className="space-y-5">
+      <section>
+        <h3 className="font-mono text-[11px] uppercase tracking-eyebrow text-ink-soft">
+          Retrieved tables
         </h3>
-        <div className="mt-1 flex flex-wrap gap-1.5">
+        <ul className="mt-2 space-y-1.5">
           {response.relevant_tables.map((table) => (
-            <span
-              key={table.name}
-              className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
-              title={`similarity ${table.score.toFixed(3)}`}
-            >
-              {table.name} · {table.score.toFixed(2)}
-            </span>
+            <li key={table.name} className="flex items-center gap-3">
+              <span className="w-28 shrink-0 truncate font-mono text-xs text-ink">{table.name}</span>
+              <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+                <span
+                  className="absolute inset-y-0 left-0 rounded-full bg-data"
+                  style={{ width: `${Math.min(100, Math.max(4, table.score * 100))}%` }}
+                />
+              </span>
+              <span className="w-9 shrink-0 text-right font-mono text-xs tabular-nums text-data">
+                {table.score.toFixed(2)}
+              </span>
+            </li>
           ))}
-        </div>
-      </div>
+        </ul>
+      </section>
 
-      <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Generated SQL
+      <section>
+        {/* The machine's response, in its own medium: a terminal pane. */}
+        <div className="overflow-hidden rounded border border-machine bg-machine">
+          <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
+            <span className="font-mono text-[11px] text-surface/50">generated.sql</span>
+            <CopyButton text={response.sql} />
+          </div>
+          <pre className="overflow-x-auto px-3.5 py-3 font-mono text-xs leading-relaxed text-surface/90">
+            <code>{highlightSql(response.sql)}</code>
+          </pre>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="font-mono text-[11px] uppercase tracking-eyebrow text-ink-soft">
+          Query profile
         </h3>
-        <pre className="mt-1 overflow-x-auto rounded-md bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">
-          <code>{response.sql}</code>
-        </pre>
-      </div>
-
-      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
-        <div>
-          <dt className="inline font-medium text-slate-600">Rows:</dt>{" "}
-          <dd className="inline">{response.row_count}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-slate-600">Latency:</dt>{" "}
-          <dd className="inline">{response.latency_ms.toFixed(0)} ms</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-slate-600">Tokens:</dt>{" "}
-          <dd className="inline">
-            {usage.prompt_tokens + usage.completion_tokens} chat · {usage.embedding_tokens} embed
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-slate-600">Est. cost:</dt>{" "}
-          <dd className="inline">${usage.estimated_cost_usd.toFixed(6)}</dd>
-        </div>
-      </dl>
+        <dl className="mt-2 grid grid-cols-2 divide-line overflow-hidden rounded border border-line sm:grid-cols-4 sm:divide-x">
+          <Stat label="rows" value={response.row_count.toLocaleString()} />
+          <Stat label="latency" value={`${response.latency_ms.toFixed(0)}ms`} />
+          <Stat
+            label="tokens"
+            value={(usage.prompt_tokens + usage.completion_tokens).toLocaleString()}
+            hint={`+${usage.embedding_tokens} embed`}
+          />
+          <Stat label="est. cost" value={`$${usage.estimated_cost_usd.toFixed(6)}`} />
+        </dl>
+      </section>
     </div>
   );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="border-b border-line px-3 py-2.5 last:border-b-0 sm:border-b-0">
+      <dt className="font-mono text-[10px] uppercase tracking-eyebrow text-ink-soft">{label}</dt>
+      <dd className="mt-1 font-mono text-sm font-semibold tabular-nums text-ink">
+        {value}
+        {hint && <span className="ml-1 text-[10px] font-normal text-ink-soft">{hint}</span>}
+      </dd>
+    </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable — no-op */
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      className="font-mono text-[11px] text-surface/50 transition hover:text-surface"
+    >
+      {copied ? "copied ✓" : "copy"}
+    </button>
+  );
+}
+
+const SQL_KEYWORDS = new Set([
+  "select", "from", "where", "join", "inner", "left", "right", "outer", "full", "on",
+  "group", "order", "by", "having", "limit", "offset", "as", "and", "or", "not", "in",
+  "is", "null", "asc", "desc", "distinct", "count", "sum", "avg", "min", "max", "case",
+  "when", "then", "else", "end", "union", "all", "with", "between", "like", "exists",
+]);
+
+/** Lightweight SQL highlighter — colors keywords, numbers, and strings. */
+function highlightSql(sql: string): ReactNode[] {
+  const tokens = sql.match(/'[^']*'|"[^"]*"|[A-Za-z_][\w]*|\d+(?:\.\d+)?|\s+|[^\s\w]/g) ?? [sql];
+  return tokens.map((tok, i) => {
+    if (/^\s+$/.test(tok)) return <span key={i}>{tok}</span>;
+    if (/^['"]/.test(tok)) return <span key={i} className="sql-str">{tok}</span>;
+    if (/^\d/.test(tok)) return <span key={i} className="sql-num">{tok}</span>;
+    if (SQL_KEYWORDS.has(tok.toLowerCase())) return <span key={i} className="sql-kw">{tok}</span>;
+    if (/^[^\s\w]$/.test(tok)) return <span key={i} className="sql-punc">{tok}</span>;
+    return <span key={i}>{tok}</span>;
+  });
 }

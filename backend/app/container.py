@@ -110,7 +110,13 @@ class Container:
             )
 
         indexer = SchemaIndexer(embedder, vector_store)
-        retriever = SchemaRetriever(embedder, vector_store, top_k=settings.retrieval_top_k)
+        retriever = SchemaRetriever(
+            embedder,
+            vector_store,
+            top_k=settings.retrieval_top_k,
+            hybrid=settings.hybrid_search,
+            rrf_k=settings.rrf_k,
+        )
 
         container = cls(
             settings=settings,

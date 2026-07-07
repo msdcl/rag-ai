@@ -26,11 +26,14 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="flex h-full items-center justify-center p-8">
-          <div className="max-w-md rounded-lg border border-red-200 bg-red-50 p-6 text-center">
-            <h2 className="text-lg font-semibold text-red-800">Something went wrong</h2>
-            <p className="mt-2 text-sm text-red-700">{this.state.message}</p>
+          <div className="max-w-md rounded border border-danger/30 bg-surface p-6 text-center">
+            <p className="font-mono text-[11px] uppercase tracking-eyebrow text-danger">
+              Unhandled error
+            </p>
+            <h2 className="mt-2 font-display text-lg font-semibold text-ink">Something went wrong</h2>
+            <p className="mt-2 font-mono text-xs text-ink-soft">{this.state.message}</p>
             <button
-              className="mt-4 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              className="mt-4 rounded bg-ink px-4 py-2 font-mono text-sm font-medium text-surface transition hover:bg-ink/90"
               onClick={() => window.location.reload()}
             >
               Reload

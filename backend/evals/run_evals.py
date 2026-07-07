@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,48 @@ class CaseOutcome:
     notes: list[str]
 
 
+# --- Execution-accuracy comparator (value-only multiset, Spider/BIRD style) ----
+#
+# We compare RESULT SETS, not SQL text: two different queries can be equally
+# correct. A row is reduced to a tuple of its *values* in column order (names and
+# aliases discarded, since the model picks its own). Numbers are rounded so
+# 19.999999 == 20.0. Unordered by default (a Counter multiset); order-sensitive
+# only when the case is flagged `ordered` (rankings / time series).
+
+_FLOAT_TOLERANCE = 4  # decimal places
+
+
+def _normalize_value(value: Any) -> Any:
+    # bool is a subtype of int but we never expect it from SQL; guard anyway.
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return round(float(value), _FLOAT_TOLERANCE)
+    return value
+
+
+def _row_values(row: dict[str, Any], columns: list[str]) -> tuple[Any, ...]:
+    # Column order, values only — names/aliases are intentionally ignored.
+    return tuple(_normalize_value(row[c]) for c in columns)
+
+
+def _result_sets_match(
+    *,
+    model_columns: list[str],
+    model_rows: list[dict[str, Any]],
+    ref_columns: list[str],
+    ref_rows: list[dict[str, Any]],
+    ordered: bool,
+) -> bool:
+    if len(model_columns) != len(ref_columns):
+        return False  # different arity can't be the same answer
+    model = [_row_values(r, model_columns) for r in model_rows]
+    ref = [_row_values(r, ref_columns) for r in ref_rows]
+    if ordered:
+        return model == ref
+    return Counter(model) == Counter(ref)
+
+
 def _load_cases() -> list[dict[str, Any]]:
     data = yaml.safe_load(DATASET.read_text())
     return list(data["cases"])
@@ -93,21 +136,36 @@ def _evaluate_case(container: Container, case: dict[str, Any]) -> CaseOutcome:
     if expected - retrieved:
         notes.append(f"missing tables: {sorted(expected - retrieved)}")
 
-    # Execution checks.
-    execution_ok = True
-    if response.row_count < case.get("min_rows", 0):
-        execution_ok = False
-        notes.append(f"row_count {response.row_count} < min_rows {case['min_rows']}")
+    # Execution accuracy (the hard gate): does the model's result set match the
+    # reference SQL's result set? Compares results, not SQL text.
+    if case.get("reference_sql"):
+        engine = container.engine_for(container.registry.get(request.database))
+        reference = engine.execute_readonly(case["reference_sql"])
+        execution_ok = _result_sets_match(
+            model_columns=response.columns,
+            model_rows=response.rows,
+            ref_columns=reference.columns,
+            ref_rows=reference.rows,
+            ordered=bool(case.get("ordered", False)),
+        )
+        if not execution_ok:
+            notes.append(
+                f"result mismatch: model {response.row_count} rows "
+                f"vs reference {reference.row_count} rows"
+            )
+    else:
+        # No reference SQL -> fall back to the old row-count sanity check.
+        execution_ok = response.row_count >= case.get("min_rows", 0)
 
+    # Soft signals (reported, never gate the build).
+    if response.row_count < case.get("min_rows", 0):
+        notes.append(f"soft: row_count {response.row_count} < min_rows {case['min_rows']}")
     for needle in case.get("expect_columns", []):
         if not any(needle.lower() in col.lower() for col in response.columns):
-            execution_ok = False
-            notes.append(f"missing column ~ {needle!r} in {response.columns}")
-
+            notes.append(f"soft: missing column ~ {needle!r} in {response.columns}")
     expected_viz = case.get("visualization")
     if expected_viz and response.visualization.value != expected_viz:
-        execution_ok = False
-        notes.append(f"viz {response.visualization.value} != {expected_viz}")
+        notes.append(f"soft: viz {response.visualization.value} != {expected_viz}")
 
     return CaseOutcome(
         case_id=str(case["id"]),

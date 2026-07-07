@@ -49,6 +49,14 @@ class VectorStore(Protocol):
         """Return the set of stored ids (optionally filtered) for change detection."""
         ...
 
+    def list_documents(self, *, where: dict[str, str] | None = None) -> list[ScoredDocument]:
+        """Return every stored document (optionally filtered), text and metadata.
+
+        Used by hybrid retrieval to run a keyword pass over the full corpus for a
+        database. The ``score`` field is unused here and set to 0.0.
+        """
+        ...
+
     def get_metadatas(self, *, where: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
         """Return stored metadata keyed by id (optionally filtered).
 

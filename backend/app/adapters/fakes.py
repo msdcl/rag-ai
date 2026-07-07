@@ -109,6 +109,13 @@ class InMemoryVectorStore:
     def get_ids(self, *, where: dict[str, str] | None = None) -> set[str]:
         return {doc_id for doc_id, (_, _, meta) in self._docs.items() if self._matches(meta, where)}
 
+    def list_documents(self, *, where: dict[str, str] | None = None) -> list[ScoredDocument]:
+        return [
+            ScoredDocument(id=doc_id, document=doc, metadata=meta, score=0.0)
+            for doc_id, (_, doc, meta) in self._docs.items()
+            if self._matches(meta, where)
+        ]
+
     def get_metadatas(self, *, where: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
         return {
             doc_id: dict(meta)

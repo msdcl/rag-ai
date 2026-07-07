@@ -15,7 +15,18 @@ import {
 } from "recharts";
 import type { QueryResponse, Row } from "../api/types";
 
-const COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
+const ACCENT = "#5B66D6";
+const COLORS = ["#5B66D6", "#3FA8A0", "#4F9D7E", "#D79B5B", "#CC7E96", "#7A86E0", "#5FB8AE", "#9B8FD4"];
+
+const AXIS_TICK = { fontSize: 11, fontFamily: '"IBM Plex Mono", monospace', fill: "#6A7180" };
+const TOOLTIP_STYLE = {
+  borderRadius: 5,
+  border: "1px solid #DEDCD2",
+  background: "#F8F7F2",
+  fontFamily: '"IBM Plex Mono", monospace',
+  fontSize: 12,
+  color: "#2B303B",
+};
 
 interface Props {
   response: QueryResponse;
@@ -25,7 +36,11 @@ export function ResultView({ response }: Props) {
   const { visualization, columns, rows } = response;
 
   if (rows.length === 0) {
-    return <p className="text-sm text-slate-500">No rows returned.</p>;
+    return (
+      <p className="rounded border border-line bg-surface px-4 py-6 text-center font-mono text-xs text-ink-soft">
+        0 rows returned
+      </p>
+    );
   }
 
   switch (visualization) {
@@ -44,22 +59,28 @@ export function ResultView({ response }: Props) {
 
 function TableView({ rows, columns }: { rows: Row[]; columns: string[] }) {
   return (
-    <div className="overflow-auto rounded-lg border border-slate-200">
-      <table className="min-w-full divide-y divide-slate-200 text-sm">
-        <thead className="bg-slate-50">
-          <tr>
+    <div className="overflow-auto rounded border border-line">
+      <table className="min-w-full border-collapse font-mono text-xs">
+        <thead>
+          <tr className="bg-ink text-surface">
             {columns.map((col) => (
-              <th key={col} className="px-3 py-2 text-left font-semibold text-slate-600">
+              <th
+                key={col}
+                className="border-r border-white/10 px-3 py-2 text-left font-medium uppercase tracking-wide last:border-r-0"
+              >
                 {col}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className="hover:bg-slate-50">
+            <tr key={index} className="border-t border-line odd:bg-surface even:bg-paper/50 hover:bg-accent/5">
               {columns.map((col) => (
-                <td key={col} className="px-3 py-2 text-slate-700">
+                <td
+                  key={col}
+                  className="border-r border-line px-3 py-1.5 tabular-nums text-ink last:border-r-0"
+                >
                   {formatCell(row[col])}
                 </td>
               ))}
@@ -74,9 +95,14 @@ function TableView({ rows, columns }: { rows: Row[]; columns: string[] }) {
 function NumberView({ rows, columns }: { rows: Row[]; columns: string[] }) {
   const value = rows[0]?.[columns[0]];
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg bg-indigo-50 py-12">
-      <span className="text-4xl font-bold text-indigo-700">{formatCell(value)}</span>
-      <span className="mt-2 text-sm text-indigo-500">{columns[0]}</span>
+    <div className="rounded border border-line bg-surface px-6 py-12">
+      <span className="font-mono text-[11px] uppercase tracking-eyebrow text-ink-soft">
+        {columns[0]}
+      </span>
+      <div className="mt-3 font-display text-6xl font-bold tabular-nums leading-none text-ink">
+        {formatCell(value)}
+      </div>
+      <span className="mt-4 block h-px w-16 bg-accent" />
     </div>
   );
 }
@@ -117,11 +143,11 @@ function BarView({ rows, columns }: { rows: Row[]; columns: string[] }) {
   return (
     <ResponsiveContainer width="100%" height={320}>
       <BarChart data={chartData(rows, labelCol, valueCol)}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-        <XAxis dataKey="label" tick={{ fontSize: 12 }} interval={0} angle={-20} textAnchor="end" height={60} />
-        <YAxis tick={{ fontSize: 12 }} />
-        <Tooltip />
-        <Bar dataKey="value" name={valueCol} fill="#6366f1" radius={[4, 4, 0, 0]} />
+        <CartesianGrid strokeDasharray="2 4" stroke="#DEDCD2" vertical={false} />
+        <XAxis dataKey="label" tick={AXIS_TICK} interval={0} angle={-20} textAnchor="end" height={64} stroke="#DEDCD2" />
+        <YAxis tick={AXIS_TICK} stroke="#DEDCD2" />
+        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(91,102,214,0.08)" }} />
+        <Bar dataKey="value" name={valueCol} fill={ACCENT} radius={[2, 2, 0, 0]} maxBarSize={56} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -132,11 +158,19 @@ function LineView({ rows, columns }: { rows: Row[]; columns: string[] }) {
   return (
     <ResponsiveContainer width="100%" height={320}>
       <LineChart data={chartData(rows, labelCol, valueCol)}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-        <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-        <YAxis tick={{ fontSize: 12 }} />
-        <Tooltip />
-        <Line type="monotone" dataKey="value" name={valueCol} stroke="#6366f1" strokeWidth={2} dot={false} />
+        <CartesianGrid strokeDasharray="2 4" stroke="#DEDCD2" vertical={false} />
+        <XAxis dataKey="label" tick={AXIS_TICK} stroke="#DEDCD2" />
+        <YAxis tick={AXIS_TICK} stroke="#DEDCD2" />
+        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ stroke: "#DEDCD2" }} />
+        <Line
+          type="monotone"
+          dataKey="value"
+          name={valueCol}
+          stroke={ACCENT}
+          strokeWidth={2}
+          dot={{ r: 2.5, fill: ACCENT, strokeWidth: 0 }}
+          activeDot={{ r: 4 }}
+        />
       </LineChart>
     </ResponsiveContainer>
   );
@@ -148,13 +182,13 @@ function PieView({ rows, columns }: { rows: Row[]; columns: string[] }) {
   return (
     <ResponsiveContainer width="100%" height={320}>
       <PieChart>
-        <Pie data={data} dataKey="value" nameKey="label" outerRadius={110} label>
+        <Pie data={data} dataKey="value" nameKey="label" outerRadius={110} innerRadius={56} paddingAngle={1.5} stroke="#F8F7F2" strokeWidth={2}>
           {data.map((_, index) => (
             <Cell key={index} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
-        <Tooltip />
-        <Legend />
+        <Tooltip contentStyle={TOOLTIP_STYLE} />
+        <Legend wrapperStyle={{ fontFamily: '"IBM Plex Mono", monospace', fontSize: 12 }} />
       </PieChart>
     </ResponsiveContainer>
   );

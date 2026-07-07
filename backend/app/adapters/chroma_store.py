@@ -85,6 +85,24 @@ class ChromaVectorStore:
         result = self._collection.get(where=where, include=[])  # type: ignore[arg-type]
         return set(result.get("ids") or [])
 
+    def list_documents(self, *, where: dict[str, str] | None = None) -> list[ScoredDocument]:
+        result = self._collection.get(
+            where=where,  # type: ignore[arg-type]
+            include=["documents", "metadatas"],
+        )
+        ids = result.get("ids") or []
+        documents = result.get("documents") or []
+        metadatas = result.get("metadatas") or []
+        return [
+            ScoredDocument(
+                id=str(doc_id),
+                document=str(document or ""),
+                metadata={str(k): str(v) for k, v in dict(metadata or {}).items()},
+                score=0.0,
+            )
+            for doc_id, document, metadata in zip(ids, documents, metadatas)
+        ]
+
     def get_metadatas(self, *, where: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
         result = self._collection.get(where=where, include=["metadatas"])  # type: ignore[arg-type]
         ids = result.get("ids") or []

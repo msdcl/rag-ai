@@ -41,6 +41,8 @@ class Settings(BaseSettings):
 
     # --- RAG / retrieval ---
     retrieval_top_k: int = Field(default=5, ge=1, le=25)
+    hybrid_search: bool = True  # fuse vector + BM25 keyword retrieval (RRF)
+    rrf_k: int = Field(default=60, ge=1, le=1000)  # Reciprocal Rank Fusion damping
 
     # --- Safety / limits ---
     max_question_chars: int = Field(default=1000, ge=1, le=10_000)

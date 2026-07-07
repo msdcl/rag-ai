@@ -23,7 +23,13 @@ Follow these rules strictly:
 6. When the question asks for a breakdown ("by ..."), a ranking ("top/most/least"),
    or a trend ("over time", "monthly/daily"), return AGGREGATED results using
    GROUP BY (and ORDER BY) rather than raw rows.
-7. Do not wrap the SQL in markdown fences or add commentary.
+7. Keep GROUP BY minimal: group only by the columns you are actually bucketing
+   rows by. When you GROUP BY a table's primary key (e.g. its id), do NOT also
+   add that table's other columns to GROUP BY merely because they appear in
+   SELECT (e.g. its name) -- they are functionally dependent on the id, so the
+   id alone is sufficient. (Grouping rows *by* a non-key column, such as counting
+   how many customers share the same name, is different and still correct.)
+8. Do not wrap the SQL in markdown fences or add commentary.
 Return only the SQL query."""
 
 _USER = """Database schema (only these tables exist):
