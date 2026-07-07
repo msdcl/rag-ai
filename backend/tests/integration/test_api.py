@@ -21,7 +21,9 @@ def test_list_databases(client: TestClient) -> None:
     body = resp.json()
     assert any(db["name"] == "ecommerce" for db in body)
     ecommerce = next(db for db in body if db["name"] == "ecommerce")
-    assert ecommerce["table_count"] == 6
+    # The full ecommerce schema has ~30 tables; assert a broad lower bound rather
+    # than an exact count so adding a table doesn't break this test.
+    assert ecommerce["table_count"] >= 20
 
 
 def test_query_top_customers_returns_rows(client: TestClient) -> None:

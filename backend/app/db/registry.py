@@ -38,8 +38,10 @@ class DatabaseRegistry:
                 DatabaseSpec(
                     name="ecommerce",
                     description=(
-                        "Sample online-store dataset: customers, products, categories, "
-                        "orders, order items and reviews."
+                        "Full online-store dataset (~30 tables): catalog (categories, "
+                        "brands, suppliers, products, variants, inventory), customers "
+                        "and addresses, orders, payments, shipments, returns, reviews, "
+                        "wishlists, carts, coupons, support tickets and loyalty."
                     ),
                     engine="sqlite",
                     path=settings.sqlite_path,
