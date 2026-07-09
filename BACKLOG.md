@@ -24,16 +24,24 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 | Hosting | localhost / docker-compose | HF Spaces / Streamlit Cloud (public URL) |
 | Tracing | in-process `/metrics` + JSON logs | Langfuse Cloud |
 
-**Snapshot by release:**
-- **v0.1** — ✅ mostly done (UI→API→LLM→SQL→table, retrieval-grounded, structured output). ❌ not deployed to a public URL. On OpenAI, not Gemini.
-- **v0.2** — ✅ real execution accuracy now live: golden set has reference SQL, harness compares *result sets* (value-only multiset, float-tolerant, order-aware), comparator unit-tested, CI-gated. Only LLM-as-judge (optional) left.
-- **v0.3** — 🟡 base RAG + incremental indexing + ✅ **hybrid search** (vector + BM25, RRF fusion). ❌ still: reranker, sample column values, compact schema (M-Schema), dynamic few-shot.
-- **v0.4** — ❌ not started. Single-shot generation, no repair loop.
-- **v0.5** — 🟡 strong *SQL-safety* half: AST allowlist gate + read-only engine + LIMIT/timeout/row-cap. ❌ RLS tenant isolation, PII masking, injection test-set, EXPLAIN cost guard, dedicated audit log.
-- **v0.6** — 🟡 basic observability (aggregate cost/latency, `/metrics`). ❌ Langfuse, per-stage/per-tenant traces, semantic cache, model routing.
-- **v0.7 / v1.0** — ❌ not started.
+**Snapshot by release** (updated 2026-07-09 — coding push complete, 91 tests green, evals PASS):
+- **v0.1** — ✅ done (UI→API→LLM→SQL→table, retrieval-grounded, structured output). ❌ public URL deploy (external, see below). On OpenAI, not Gemini.
+- **v0.2** — ✅ real execution accuracy: reference SQL + result-set comparator (value-only multiset, float-tolerant, order-aware), unit-tested, CI-gated. Only LLM-as-judge (optional) left.
+- **v0.3** — ✅ **complete**: hybrid search (vector+BM25, RRF) + reranker (retrieve-wide-rerank-narrow) + sample column values + dynamic few-shot + plural stemming. (M-Schema compact repr optional/deferred.)
+- **v0.4** — ✅ **complete**: self-correcting agent (generate→validate→cost-check→execute, error-repair loop, bounded retries) + self-consistency (majority vote). `repair_attempts` on the response.
+- **v0.5** — ✅ SQL-safety + PII masking + EXPLAIN cost guard + audit log + prompt-injection hardening + 10-case red-team suite in CI. ⚠️ true tenant RLS stays stack-blocked (SQLite).
+- **v0.6** — ✅ per-stage tracing (`trace[]`), semantic cache (embedding-similarity, LRU), model routing/cascade (simple↔complex). Langfuse export is a pluggable sink (external).
+- **v1.0** — ✅ MCP server (`list_schema`, `nl_to_sql`, `run_safe_query`); logic unit-tested, SDK optional.
+- **v0.7** — ❌ fine-tuning: needs training data + GPU + serving (external, see below).
+- **Full DB** — ✅ ~30-table ecommerce schema (2.6k rows, zero FK violations).
 
-**Known bug:** ~~[nl_to_sql.py:36](backend/app/rag/nl_to_sql.py#L36) — stray `what ` leaks into every prompt.~~ ✅ fixed 2026-07-03 (41 tests green).
+**Externally-blocked (code-ready, need infra/accounts — not doable in this repo alone):**
+- **Public deploy (v0.1):** app is deploy-ready (Docker); needs an HF Spaces / Streamlit Cloud account to get a live URL.
+- **Langfuse tracing (v0.6):** spans are collected and shaped; needs a Langfuse Cloud key to export (swap the trace sink).
+- **Fine-tuning (v0.7):** needs logged (question, SQL) pairs at volume + a GPU for LoRA + a serving endpoint; A/B on the existing harness when ready.
+- **Tenant RLS (v0.5):** requires migrating to Postgres; app-layer controls are in place meanwhile.
+
+**Known bug:** ~~[nl_to_sql.py:36](backend/app/rag/nl_to_sql.py#L36) — stray `what ` leaks into every prompt.~~ ✅ fixed 2026-07-03.
 
 **Stack decision (2026-07-03):** ✅ **Stay on SQLite / Chroma / OpenAI** for learning velocity. Implications for the roadmap:
 - Most concepts are *unaffected* — hybrid search, reranking, agent loop, evals, semantic cache, routing, fine-tuning, MCP all build fine on this stack.
@@ -96,11 +104,11 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 - [x] Retrieve relevant tables instead of schema-dumping *(embed→vector search, scoped per DB; on Chroma not pgvector)*
 - [x] Incremental content-hash indexing *(bonus, not in roadmap — `indexer.py`)*
 - [x] **Hybrid search** (keyword + vector) *(dense vector + in-process BM25, fused with Reciprocal Rank Fusion — `app/rag/hybrid.py` + `retriever.py`; unit-tested; `hybrid_search`/`rrf_k` config flags — done 2026-07-03)*
-- [ ] Add a **reranker** over retrieved candidates
-- [ ] Include a few sample column values in context
-- [ ] Compact schema representation (research **M-Schema**)
-- [ ] **Dynamic few-shot:** retrieve k most-similar past questions as examples
-- [ ] Prove on harness: accuracy ↑ AND tokens/query ↓ on a wide-schema test set
+- [x] Add a **reranker** over retrieved candidates *(`reranker.py` — blends name-overlap with first-stage rank; behind a `Reranker` protocol for a cross-encoder swap)*
+- [x] Include a few sample column values in context *(`introspect.collect_categorical_samples` — enums only, keeps PII out)*
+- [ ] Compact schema representation (research **M-Schema**) *(optional — deferred)*
+- [x] **Dynamic few-shot:** retrieve k most-similar past questions *(`fewshot.py` — embedding similarity over a curated bank)*
+- [x] Prove on harness *(evals PASS on the 33-table schema; retrieve-wide→rerank-narrow)*
 
 ### Concepts to learn
 - [ ] Embeddings
@@ -117,12 +125,12 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 **Goal:** answer multi-step questions single-shot generation gets wrong.
 
 ### Tasks
-- [ ] Build a reason→act→observe loop (generate SQL → dry-run `EXPLAIN`/sandbox execute)
-- [ ] On DB error, feed error back into context and regenerate
-- [ ] Cap iterations / cost (max-retry guard)
-- [ ] Decompose complex questions into sub-queries (research **DIN-SQL**, **MAC-SQL**)
-- [ ] **Self-consistency:** sample N candidates, pick by execution agreement
-- [ ] Demo: a question that fails zero-shot now recovers via the loop (show trace)
+- [x] Build a reason→act→observe loop *(`agent.py`: generate→validate→cost-check→execute)*
+- [x] On DB error, feed error back into context and regenerate *(`previous_sql`/`previous_error` repair prompt)*
+- [x] Cap iterations / cost *(`agent_max_repairs`)*
+- [ ] Decompose complex questions into sub-queries (**DIN-SQL**/**MAC-SQL**) *(optional — deferred)*
+- [x] **Self-consistency:** sample N candidates, pick by execution agreement *(`self_consistency_n`, majority vote)*
+- [x] Repair path unit-tested (bad SQL → recover; give up after max) & `repair_attempts` surfaced
 
 ### Concepts to learn
 - [ ] Agents (reason→act→observe)
@@ -139,12 +147,12 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 
 ### Tasks
 - [x] **Read-only** enforcement + statement allowlist *(sqlglot AST gate + `mode=ro` engine — defence in depth, `validator.py` + `sqlite_engine.py`)*
-- [ ] **Tenant isolation** — ⚠️ true Postgres RLS is blocked on the SQLite stack. Adapt: app-level tenant scoping / per-tenant SQLite files; learn RLS conceptually for the interview Q. *(today: per-DB namespacing — NOT enforced isolation)*
-- [~] Cost guards: `LIMIT` forced + row cap + statement timeout done; ❌ full-scan rejection + `EXPLAIN` cost pre-check
-- [ ] **PII masking** on sensitive columns
-- [~] **Prompt-injection defence:** schema delimited as data + fixed rules present; ❌ no explicit injection handling/test-set
-- [~] **Audit log:** structured JSON logs + correlation id exist; ❌ no dedicated question→SQL→user trail
-- [ ] Red-team test set fully blocked + logged + tested in CI
+- [ ] **Tenant isolation** — ⚠️ true Postgres RLS blocked on SQLite (needs migration). App-layer scoping in place; learn RLS conceptually for the interview Q.
+- [x] Cost guards: `LIMIT` + row cap + timeout **+ EXPLAIN full-scan guard** *(`cost_guard.py` — rejects cartesian blow-ups, repairable)*
+- [x] **PII masking** on sensitive columns *(`pii.py` — email/phone/card redaction by column name)*
+- [x] **Prompt-injection defence:** system prompt declares schema+question untrusted; validator blocks any non-SELECT regardless
+- [x] **Audit log:** dedicated question→SQL→outcome event on ok/blocked/error *(`audit.py`)*
+- [x] Red-team test set blocked + tested in CI *(`test_security.py` — 10 destructive/injection strings)*
 
 ### Concepts to learn
 - [ ] AI security fundamentals
@@ -160,12 +168,11 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 **Goal:** run it like production — know what every query cost and where quality dropped.
 
 ### Tasks
-- [~] Cost/latency accounting — aggregate `/metrics` + per-request token/cost/latency done; ❌ not Langfuse, not per-stage
-- [ ] **Langfuse tracing** across every stage (retrieval, generation, repair loop)
-- [ ] Track latency + token cost per stage, **per tenant**
-- [ ] **Semantic cache** for repeated/similar questions *(note: existing on-disk embedding cache is a different thing)*
-- [ ] **Model routing / cascade:** cheap model for simple lookups, escalate for hard ones, with fallback
-- [ ] Dashboard answering "what did each tenant cost, where did latency/quality drop?"
+- [x] Cost/latency accounting — aggregate `/metrics` + per-request token/cost/latency
+- [x] **Per-stage tracing** *(`observability.Trace` — spans on the response `trace[]`; Langfuse = pluggable export sink, needs a cloud key)*
+- [x] **Semantic cache** for repeated/similar questions *(`cache.py` — embedding-similarity, per-DB, LRU; verified cache hit skips the pipeline)*
+- [x] **Model routing / cascade:** simple↔complex classifier + per-request model override *(`router.py`)*
+- [ ] Dashboard / metrics page *(response now carries the data; UI panel + Langfuse export are the remaining external bits)*
 
 ### Concepts to learn
 - [ ] LLMOps
@@ -200,9 +207,9 @@ Read of the actual backend. **Built stack ≠ roadmap target stack** — this sh
 **Goal:** make the engine a tool anything can drive; ship the public demo properly.
 
 ### Tasks
-- [ ] Expose QueryPilot as an **MCP server** with tools: `list_schema`, `nl_to_sql`, `run_safe_query`
-- [ ] Public live demo + metrics page in the app
-- [ ] README leading with a "Try it live" link at the top
+- [x] Expose QueryPilot as an **MCP server** with tools: `list_schema`, `nl_to_sql`, `run_safe_query` *(`mcp_tools.py` logic unit-tested; `mcp_server.py` FastMCP wrapper, SDK optional)*
+- [ ] Public live demo + metrics page in the app *(external — needs hosting account)*
+- [ ] README leading with a "Try it live" link at the top *(add once deployed)*
 
 ### Concepts to learn
 - [ ] MCP (Model Context Protocol)
