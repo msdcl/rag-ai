@@ -8,9 +8,44 @@ for relative comparison and guardrails, not billing.
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from app.models import TokenUsage
+
+
+@dataclass
+class SpanRecord:
+    """One timed stage of a request."""
+
+    name: str
+    duration_ms: float
+
+
+class Trace:
+    """Collects per-stage timings for a single request.
+
+    A local stand-in for a tracing backend (Langfuse/OTel): the same span data,
+    surfaced on the response and in logs, so "where did latency go?" is
+    answerable without external infrastructure. Swap the sink for Langfuse by
+    exporting these spans.
+    """
+
+    def __init__(self) -> None:
+        self.spans: list[SpanRecord] = []
+
+    @contextmanager
+    def span(self, name: str) -> Iterator[None]:
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            self.spans.append(SpanRecord(name, round((time.monotonic() - start) * 1000, 2)))
+
+    def as_dicts(self) -> list[dict[str, float | str]]:
+        return [{"name": s.name, "duration_ms": s.duration_ms} for s in self.spans]
 
 # USD per 1K tokens. Source: OpenAI public pricing (approximate; update as needed).
 _CHAT_PRICES_PER_1K: dict[str, tuple[float, float]] = {

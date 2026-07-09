@@ -41,17 +41,23 @@ class OpenAIChatClient:
         self.model = model
         self._max_retries = max_retries
 
-    def complete(self, *, system: str, user: str, temperature: float = 0.0) -> ChatResult:
+    def complete(
+        self, *, system: str, user: str, temperature: float = 0.0, model: str | None = None
+    ) -> ChatResult:
         try:
-            return self._complete_with_retry(system=system, user=user, temperature=temperature)
+            return self._complete_with_retry(
+                system=system, user=user, temperature=temperature, model=model or self.model
+            )
         except _RETRYABLE as exc:
-            logger.error("llm_call_failed", error=str(exc), model=self.model)
+            logger.error("llm_call_failed", error=str(exc), model=model or self.model)
             raise LLMError("The language model is temporarily unavailable.") from exc
         except Exception as exc:
-            logger.error("llm_call_error", error=str(exc), model=self.model)
+            logger.error("llm_call_error", error=str(exc), model=model or self.model)
             raise LLMError("Failed to generate a response from the language model.") from exc
 
-    def _complete_with_retry(self, *, system: str, user: str, temperature: float) -> ChatResult:
+    def _complete_with_retry(
+        self, *, system: str, user: str, temperature: float, model: str
+    ) -> ChatResult:
         # Build the retrying callable lazily so max_retries is configurable.
         @retry(
             retry=retry_if_exception_type(_RETRYABLE),
@@ -61,7 +67,7 @@ class OpenAIChatClient:
         )
         def _call() -> ChatResult:
             response = self._client.chat.completions.create(
-                model=self.model,
+                model=model,
                 temperature=temperature,
                 messages=[
                     {"role": "system", "content": system},

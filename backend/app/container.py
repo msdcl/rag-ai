@@ -26,10 +26,12 @@ from app.ports.llm import LLMClient
 from app.ports.sql_engine import SqlEngine
 from app.ports.vector_store import VectorStore
 from app.query_service import QueryService
+from app.rag.cache import SemanticCache
 from app.rag.fewshot import FewShotSelector
 from app.rag.indexer import IndexResult, SchemaIndexer
 from app.rag.reranker import LexicalReranker, Reranker
 from app.rag.retriever import SchemaRetriever
+from app.rag.router import ModelRouter
 
 logger = get_logger(__name__)
 
@@ -125,6 +127,16 @@ class Container:
             if settings.dynamic_fewshot and settings.fewshot_k > 0
             else None
         )
+        cache = (
+            SemanticCache(embedder, threshold=settings.semantic_cache_threshold)
+            if settings.semantic_cache_enabled
+            else None
+        )
+        router = (
+            ModelRouter(simple_model=settings.llm_model, complex_model=settings.llm_model_complex)
+            if settings.model_routing_enabled
+            else None
+        )
 
         container = cls(
             settings=settings,
@@ -148,5 +160,7 @@ class Container:
             metrics=metrics,
             reranker=reranker,
             fewshot=fewshot,
+            cache=cache,
+            router=router,
         )
         return container

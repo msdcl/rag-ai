@@ -50,6 +50,13 @@ class RelevantTable(BaseModel):
     score: float
 
 
+class TraceSpan(BaseModel):
+    """One timed stage of the request pipeline (observability)."""
+
+    name: str
+    duration_ms: float
+
+
 class QueryResponse(BaseModel):
     """The full result of a natural-language query."""
 
@@ -60,10 +67,13 @@ class QueryResponse(BaseModel):
     rows: list[dict[str, Any]]
     row_count: int
     repair_attempts: int = 0  # agent regenerations before success (0 = first try)
+    cache_hit: bool = False  # served from the semantic cache
+    model_tier: str = "simple"  # routing decision: simple | complex
     visualization: Visualization
     relevant_tables: list[RelevantTable]
     usage: TokenUsage
     latency_ms: float
+    trace: list[TraceSpan] = []  # per-stage timings (observability)
 
 
 class DatabaseInfo(BaseModel):

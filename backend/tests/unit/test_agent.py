@@ -22,7 +22,9 @@ class ScriptedSequenceLLM:
         self._outputs = outputs
         self.calls = 0
 
-    def complete(self, *, system: str, user: str, temperature: float = 0.0) -> ChatResult:
+    def complete(
+        self, *, system: str, user: str, temperature: float = 0.0, model: str | None = None
+    ) -> ChatResult:
         text = self._outputs[min(self.calls, len(self._outputs) - 1)]
         self.calls += 1
         return ChatResult(text=text, prompt_tokens=10, completion_tokens=5)

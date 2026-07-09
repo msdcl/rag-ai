@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     # Optional so the app can boot in offline/test mode; required only when the
     # live OpenAI adapters are actually constructed (validated in the container).
     openai_api_key: str | None = Field(default=None)
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = "gpt-4o-mini"  # default / "simple" tier
+    llm_model_complex: str = "gpt-4o"  # escalation tier for hard questions
     embedding_model: str = "text-embedding-3-small"
 
     # --- Server ---
@@ -60,6 +61,11 @@ class Settings(BaseSettings):
     pii_masking: bool = True  # mask sensitive columns in results
     cost_guard_enabled: bool = True  # reject over-expensive plans (cartesian blow-ups)
     cost_guard_max_scans: int = Field(default=4, ge=1, le=20)  # allowed full-table scans
+
+    # --- Observability & cost (v0.6) ---
+    semantic_cache_enabled: bool = True  # reuse answers for near-duplicate questions
+    semantic_cache_threshold: float = Field(default=0.95, ge=0.0, le=1.0)
+    model_routing_enabled: bool = True  # escalate only complex questions to the strong model
 
     # --- Safety / limits ---
     max_question_chars: int = Field(default=1000, ge=1, le=10_000)

@@ -81,6 +81,7 @@ def _repair_loop(
     max_repairs: int,
     temperature: float,
     max_full_scans: int | None,
+    model: str | None,
 ) -> tuple[str, QueryResult, int]:
     """Generate -> validate -> cost-check -> execute, repairing on error.
 
@@ -100,6 +101,7 @@ def _repair_loop(
             temperature=temperature,
             previous_sql=previous_sql,
             previous_error=previous_error,
+            model=model,
         )
         meter.add(generation)
         try:
@@ -133,6 +135,7 @@ def run_agent(
     consistency_n: int = 1,
     consistency_temperature: float = 0.5,
     max_full_scans: int | None = None,
+    model: str | None = None,
 ) -> AgentResult:
     """Run the SQL agent with error repair and optional self-consistency."""
     meter = _TokenMeter()
@@ -142,7 +145,7 @@ def run_agent(
             llm, engine, meter,
             question=question, schemas=schemas, dialect=dialect, examples=examples,
             row_limit=row_limit, max_repairs=max_repairs, temperature=0.0,
-            max_full_scans=max_full_scans,
+            max_full_scans=max_full_scans, model=model,
         )
         return AgentResult(sql, result, attempts, 1, meter.prompt, meter.completion)
 
@@ -157,6 +160,7 @@ def run_agent(
                     question=question, schemas=schemas, dialect=dialect, examples=examples,
                     row_limit=row_limit, max_repairs=max_repairs,
                     temperature=consistency_temperature, max_full_scans=max_full_scans,
+                    model=model,
                 )
             )
         except _REPAIRABLE:
@@ -169,7 +173,7 @@ def run_agent(
             llm, engine, meter,
             question=question, schemas=schemas, dialect=dialect, examples=examples,
             row_limit=row_limit, max_repairs=max_repairs, temperature=0.0,
-            max_full_scans=max_full_scans,
+            max_full_scans=max_full_scans, model=model,
         )
         return AgentResult(sql, result, attempts, consistency_n, meter.prompt, meter.completion)
 

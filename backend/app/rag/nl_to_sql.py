@@ -73,6 +73,7 @@ def generate_sql(
     temperature: float = 0.0,
     previous_sql: str | None = None,
     previous_error: str | None = None,
+    model: str | None = None,
 ) -> ChatResult:
     """Generate SQL for ``question`` grounded in the retrieved ``schemas``.
 
@@ -91,4 +92,4 @@ def generate_sql(
     )
     system = messages[0].content
     user = str(messages[1].content) + _repair_block(previous_sql, previous_error)
-    return llm.complete(system=str(system), user=user, temperature=temperature)
+    return llm.complete(system=str(system), user=user, temperature=temperature, model=model)
