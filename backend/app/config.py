@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     agent_max_repairs: int = Field(default=2, ge=0, le=5)  # error-driven regenerations
     self_consistency_n: int = Field(default=1, ge=1, le=5)  # candidates to vote on (1 = off)
 
+    # --- Safety (v0.5) ---
+    pii_masking: bool = True  # mask sensitive columns in results
+    cost_guard_enabled: bool = True  # reject over-expensive plans (cartesian blow-ups)
+    cost_guard_max_scans: int = Field(default=4, ge=1, le=20)  # allowed full-table scans
+
     # --- Safety / limits ---
     max_question_chars: int = Field(default=1000, ge=1, le=10_000)
     query_row_limit: int = Field(default=500, ge=1, le=10_000)

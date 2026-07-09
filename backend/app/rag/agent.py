@@ -31,6 +31,7 @@ from app.ports.vector_store import ScoredDocument
 from app.rag import nl_to_sql
 from app.rag.fewshot import FewShotExample
 from app.rag.validator import validate_and_secure
+from app.security.cost_guard import enforce_cost
 
 logger = get_logger(__name__)
 
@@ -79,8 +80,9 @@ def _repair_loop(
     row_limit: int,
     max_repairs: int,
     temperature: float,
+    max_full_scans: int | None,
 ) -> tuple[str, QueryResult, int]:
-    """Generate -> validate -> execute, repairing on error up to ``max_repairs``.
+    """Generate -> validate -> cost-check -> execute, repairing on error.
 
     Returns ``(safe_sql, result, repair_attempts)`` or raises the last error.
     """
@@ -102,6 +104,8 @@ def _repair_loop(
         meter.add(generation)
         try:
             safe_sql = validate_and_secure(generation.text, dialect=dialect, row_limit=row_limit)
+            if max_full_scans is not None:
+                enforce_cost(engine, safe_sql, max_full_scans=max_full_scans)
             result = engine.execute_readonly(safe_sql)
             if attempt:
                 logger.info("agent_repair_succeeded", attempts=attempt)
@@ -128,6 +132,7 @@ def run_agent(
     max_repairs: int = 2,
     consistency_n: int = 1,
     consistency_temperature: float = 0.5,
+    max_full_scans: int | None = None,
 ) -> AgentResult:
     """Run the SQL agent with error repair and optional self-consistency."""
     meter = _TokenMeter()
@@ -137,6 +142,7 @@ def run_agent(
             llm, engine, meter,
             question=question, schemas=schemas, dialect=dialect, examples=examples,
             row_limit=row_limit, max_repairs=max_repairs, temperature=0.0,
+            max_full_scans=max_full_scans,
         )
         return AgentResult(sql, result, attempts, 1, meter.prompt, meter.completion)
 
@@ -150,7 +156,7 @@ def run_agent(
                     llm, engine, meter,
                     question=question, schemas=schemas, dialect=dialect, examples=examples,
                     row_limit=row_limit, max_repairs=max_repairs,
-                    temperature=consistency_temperature,
+                    temperature=consistency_temperature, max_full_scans=max_full_scans,
                 )
             )
         except _REPAIRABLE:
@@ -163,6 +169,7 @@ def run_agent(
             llm, engine, meter,
             question=question, schemas=schemas, dialect=dialect, examples=examples,
             row_limit=row_limit, max_repairs=max_repairs, temperature=0.0,
+            max_full_scans=max_full_scans,
         )
         return AgentResult(sql, result, attempts, consistency_n, meter.prompt, meter.completion)
 

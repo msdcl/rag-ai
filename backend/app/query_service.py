@@ -12,6 +12,7 @@ from typing import Callable
 
 from app.config import Settings
 from app.db.registry import DatabaseRegistry, DatabaseSpec
+from app.errors import AppError, UnsafeQueryError
 from app.logging import get_logger
 from app.models import QueryRequest, QueryResponse, RelevantTable, TokenUsage
 from app.observability import Metrics, estimate_cost_usd
@@ -23,6 +24,8 @@ from app.rag.fewshot import FewShotSelector
 from app.rag.reranker import Reranker
 from app.rag.retriever import SchemaRetriever
 from app.rag.visualizer import choose_visualization
+from app.security import audit
+from app.security.pii import mask_rows
 
 logger = get_logger(__name__)
 
@@ -92,11 +95,32 @@ class QueryService:
                 row_limit=self._settings.query_row_limit,
                 max_repairs=self._settings.agent_max_repairs,
                 consistency_n=self._settings.self_consistency_n,
+                max_full_scans=(
+                    self._settings.cost_guard_max_scans
+                    if self._settings.cost_guard_enabled
+                    else None
+                ),
             )
             result = outcome.result
 
-            # 3. Choose visualization.
+            # 3. Mask PII in the result set (defence in depth).
+            rows = result.rows
+            masked_columns: list[str] = []
+            if self._settings.pii_masking:
+                rows, masked_columns = mask_rows(result.columns, result.rows)
+
+            # 4. Choose visualization.
             visualization = choose_visualization(result, requested=request.result_type)
+
+            audit.record(
+                database=request.database,
+                question=request.question,
+                sql=outcome.sql,
+                status="ok",
+                row_count=result.row_count,
+                repair_attempts=outcome.repair_attempts,
+                masked_columns=masked_columns,
+            )
 
             usage = self._build_usage(
                 prompt_tokens=outcome.prompt_tokens,
@@ -110,7 +134,7 @@ class QueryService:
                 question=request.question,
                 sql=outcome.sql,
                 columns=result.columns,
-                rows=result.rows,
+                rows=rows,
                 row_count=result.row_count,
                 repair_attempts=outcome.repair_attempts,
                 visualization=visualization,
@@ -121,6 +145,19 @@ class QueryService:
                 usage=usage,
                 latency_ms=round(latency_ms, 2),
             )
+        except AppError as exc:
+            failed = True
+            # A blocked/failed query is audited too — the security trail must
+            # capture what was refused, not only what ran.
+            status = "blocked" if isinstance(exc, UnsafeQueryError) else "error"
+            audit.record(
+                database=request.database,
+                question=request.question,
+                sql=None,
+                status=status,
+                reason=exc.message,
+            )
+            raise
         except Exception:
             failed = True
             raise
