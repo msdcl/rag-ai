@@ -18,6 +18,20 @@ from collections import defaultdict
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
+
+def _stem(token: str) -> str:
+    """Naive plural stemmer so 'orders'~'order' and 'categories'~'category'.
+
+    Not linguistically complete — just enough to stop trivial singular/plural
+    mismatches from breaking keyword matching between a question and a schema.
+    """
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
 # Okapi BM25 free parameters (standard defaults).
 _BM25_K1 = 1.5
 _BM25_B = 0.75
@@ -27,7 +41,7 @@ _RRF_K = 60
 
 
 def tokenize(text: str) -> list[str]:
-    return _TOKEN_RE.findall(text.lower())
+    return [_stem(t) for t in _TOKEN_RE.findall(text.lower())]
 
 
 def bm25_scores(query: str, corpus: dict[str, str]) -> dict[str, float]:

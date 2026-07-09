@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-from app.db.introspect import render_schema_document
+from app.db.introspect import collect_categorical_samples, render_schema_document
 from app.logging import get_logger
 from app.ports.embedder import Embedder
 from app.ports.sql_engine import SqlEngine
@@ -54,7 +54,8 @@ class SchemaIndexer:
         documents: dict[str, str] = {}
         for table in engine.list_tables():
             schema = engine.get_schema(table)
-            documents[table] = render_schema_document(schema)
+            samples = collect_categorical_samples(engine, schema)
+            documents[table] = render_schema_document(schema, samples)
 
         existing = self._existing_hashes(database) if not force else {}
 

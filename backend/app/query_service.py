@@ -19,6 +19,8 @@ from app.ports.embedder import Embedder
 from app.ports.llm import LLMClient
 from app.ports.sql_engine import SqlEngine
 from app.rag import nl_to_sql
+from app.rag.fewshot import FewShotSelector
+from app.rag.reranker import Reranker
 from app.rag.retriever import SchemaRetriever
 from app.rag.validator import validate_and_secure
 from app.rag.visualizer import choose_visualization
@@ -42,6 +44,8 @@ class QueryService:
         embedder: Embedder,
         engine_factory: EngineFactory,
         metrics: Metrics,
+        reranker: Reranker | None = None,
+        fewshot: FewShotSelector | None = None,
     ) -> None:
         self._settings = settings
         self._registry = registry
@@ -50,6 +54,8 @@ class QueryService:
         self._embedder = embedder
         self._engine_factory = engine_factory
         self._metrics = metrics
+        self._reranker = reranker
+        self._fewshot = fewshot
 
     def run(self, request: QueryRequest) -> QueryResponse:
         started = time.monotonic()
@@ -60,15 +66,27 @@ class QueryService:
             spec = self._registry.get(request.database)
             engine: SqlEngine = self._engine_factory(spec)
 
-            # 1. Retrieve relevant schemas (RAG).
+            # 1. Retrieve relevant schemas (RAG) — a wide candidate set.
             schemas = self._retriever.retrieve(database=request.database, question=request.question)
 
-            # 2. Generate SQL grounded in retrieved schemas.
+            # 1b. Rerank the candidates down to a tight set for the prompt.
+            if self._reranker is not None:
+                schemas = self._reranker.rerank(
+                    question=request.question,
+                    candidates=schemas,
+                    top_n=self._settings.rerank_top_n,
+                )
+
+            # 1c. Select similar (question, SQL) examples (dynamic few-shot).
+            examples = self._fewshot.select(request.question) if self._fewshot is not None else []
+
+            # 2. Generate SQL grounded in retrieved schemas + examples.
             generation = nl_to_sql.generate_sql(
                 self._llm,
                 question=request.question,
                 schemas=schemas,
                 dialect=engine.dialect,
+                examples=examples,
             )
 
             # 3. Validate + secure (defence in depth; engine is read-only too).

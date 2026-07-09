@@ -157,5 +157,7 @@ class ScriptedLLMClient:
 
     @staticmethod
     def _extract_question(user: str) -> str:
-        match = re.search(r"Question:\s*(.+?)\s*(?:\nSQL:|$)", user, re.IGNORECASE | re.DOTALL)
-        return match.group(1).strip() if match else user
+        # The prompt may contain few-shot "Question:/SQL:" example pairs before the
+        # real question, so take the LAST "Question:" block, not the first.
+        matches = re.findall(r"Question:\s*(.+?)\s*(?:\nSQL:|$)", user, re.IGNORECASE | re.DOTALL)
+        return matches[-1].strip() if matches else user

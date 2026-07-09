@@ -40,12 +40,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
 
     # --- RAG / retrieval ---
-    # Raised from 5 to 10 for the wide (~30-table) schema: FK references and
-    # shared columns spread query terms across tables, so a larger candidate set
-    # is needed for recall. The v0.3 reranker trims this back down for the prompt.
-    retrieval_top_k: int = Field(default=10, ge=1, le=25)
+    # Candidate pool for first-stage retrieval on the wide (~30-table) schema.
+    # FK references and shared *_id columns spread query terms across tables, so
+    # a wide pool is needed for recall; the reranker then trims it to
+    # rerank_top_n for the prompt ("retrieve wide, rerank narrow").
+    retrieval_top_k: int = Field(default=15, ge=1, le=25)
     hybrid_search: bool = True  # fuse vector + BM25 keyword retrieval (RRF)
     rrf_k: int = Field(default=60, ge=1, le=1000)  # Reciprocal Rank Fusion damping
+    rerank_enabled: bool = True  # rerank the candidate set down to rerank_top_n
+    rerank_top_n: int = Field(default=6, ge=1, le=25)  # tables kept for the prompt
+    dynamic_fewshot: bool = True  # inject similar (question, SQL) examples
+    fewshot_k: int = Field(default=3, ge=0, le=10)  # number of examples to inject
 
     # --- Safety / limits ---
     max_question_chars: int = Field(default=1000, ge=1, le=10_000)

@@ -12,6 +12,7 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.ports.llm import ChatResult, LLMClient
 from app.ports.vector_store import ScoredDocument
+from app.rag.fewshot import FewShotExample, render_examples
 
 _SYSTEM = """You are an expert data analyst that writes {dialect} SQL.
 Follow these rules strictly:
@@ -34,7 +35,7 @@ Return only the SQL query."""
 
 _USER = """Database schema (only these tables exist):
 {schema_block}
-
+{examples_block}
 Question: {question}
 
 SQL:"""
@@ -52,11 +53,19 @@ def generate_sql(
     question: str,
     schemas: list[ScoredDocument],
     dialect: str,
+    examples: list[FewShotExample] | None = None,
 ) -> ChatResult:
-    """Generate SQL for ``question`` grounded in the retrieved ``schemas``."""
+    """Generate SQL for ``question`` grounded in the retrieved ``schemas``.
+
+    When ``examples`` are supplied (dynamic few-shot), they are shown before the
+    question to demonstrate correct query idioms for this schema.
+    """
+    examples_text = render_examples(examples or [])
+    examples_block = f"\n{examples_text}\n" if examples_text else ""
     messages = _PROMPT.format_messages(
         dialect=dialect,
         schema_block=_format_schema_block(schemas),
+        examples_block=examples_block,
         question=question,
     )
     system = messages[0].content

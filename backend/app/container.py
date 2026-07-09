@@ -26,7 +26,9 @@ from app.ports.llm import LLMClient
 from app.ports.sql_engine import SqlEngine
 from app.ports.vector_store import VectorStore
 from app.query_service import QueryService
+from app.rag.fewshot import FewShotSelector
 from app.rag.indexer import IndexResult, SchemaIndexer
+from app.rag.reranker import LexicalReranker, Reranker
 from app.rag.retriever import SchemaRetriever
 
 logger = get_logger(__name__)
@@ -117,6 +119,12 @@ class Container:
             hybrid=settings.hybrid_search,
             rrf_k=settings.rrf_k,
         )
+        reranker: Reranker | None = LexicalReranker() if settings.rerank_enabled else None
+        fewshot = (
+            FewShotSelector(embedder, k=settings.fewshot_k)
+            if settings.dynamic_fewshot and settings.fewshot_k > 0
+            else None
+        )
 
         container = cls(
             settings=settings,
@@ -138,5 +146,7 @@ class Container:
             embedder=embedder,
             engine_factory=container.engine_for,
             metrics=metrics,
+            reranker=reranker,
+            fewshot=fewshot,
         )
         return container
