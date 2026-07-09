@@ -17,3 +17,7 @@ python-dotenv>=1.0
 Faker>=24.0
 PyYAML>=6.0
 eval-type-backport>=0.2; python_version < '3.10'
+
+# Optional: only needed to run the MCP server (app/mcp_server.py). The MCP tool
+# logic (app/mcp_tools.py) and the rest of the app do not require it.
+#   pip install "mcp[cli]>=1.2"
