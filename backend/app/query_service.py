@@ -18,11 +18,10 @@ from app.observability import Metrics, estimate_cost_usd
 from app.ports.embedder import Embedder
 from app.ports.llm import LLMClient
 from app.ports.sql_engine import SqlEngine
-from app.rag import nl_to_sql
+from app.rag import agent
 from app.rag.fewshot import FewShotSelector
 from app.rag.reranker import Reranker
 from app.rag.retriever import SchemaRetriever
-from app.rag.validator import validate_and_secure
 from app.rag.visualizer import choose_visualization
 
 logger = get_logger(__name__)
@@ -80,31 +79,28 @@ class QueryService:
             # 1c. Select similar (question, SQL) examples (dynamic few-shot).
             examples = self._fewshot.select(request.question) if self._fewshot is not None else []
 
-            # 2. Generate SQL grounded in retrieved schemas + examples.
-            generation = nl_to_sql.generate_sql(
+            # 2. Agent: generate -> validate -> execute, repairing on error, with
+            #    optional self-consistency. Validation + read-only engine still
+            #    enforce safety on every attempt (defence in depth).
+            outcome = agent.run_agent(
                 self._llm,
+                engine,
                 question=request.question,
                 schemas=schemas,
                 dialect=engine.dialect,
                 examples=examples,
-            )
-
-            # 3. Validate + secure (defence in depth; engine is read-only too).
-            safe_sql = validate_and_secure(
-                generation.text,
-                dialect=engine.dialect,
                 row_limit=self._settings.query_row_limit,
+                max_repairs=self._settings.agent_max_repairs,
+                consistency_n=self._settings.self_consistency_n,
             )
+            result = outcome.result
 
-            # 4. Execute read-only.
-            result = engine.execute_readonly(safe_sql)
-
-            # 5. Choose visualization.
+            # 3. Choose visualization.
             visualization = choose_visualization(result, requested=request.result_type)
 
             usage = self._build_usage(
-                prompt_tokens=generation.prompt_tokens,
-                completion_tokens=generation.completion_tokens,
+                prompt_tokens=outcome.prompt_tokens,
+                completion_tokens=outcome.completion_tokens,
                 embedding_tokens=self._embedder.consumed_tokens - embed_tokens_before,
             )
             latency_ms = (time.monotonic() - started) * 1000.0
@@ -112,10 +108,11 @@ class QueryService:
             return QueryResponse(
                 database=request.database,
                 question=request.question,
-                sql=safe_sql,
+                sql=outcome.sql,
                 columns=result.columns,
                 rows=result.rows,
                 row_count=result.row_count,
+                repair_attempts=outcome.repair_attempts,
                 visualization=visualization,
                 relevant_tables=[
                     RelevantTable(name=doc.metadata.get("table", doc.id), score=doc.score)

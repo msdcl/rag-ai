@@ -59,6 +59,7 @@ class QueryResponse(BaseModel):
     columns: list[str]
     rows: list[dict[str, Any]]
     row_count: int
+    repair_attempts: int = 0  # agent regenerations before success (0 = first try)
     visualization: Visualization
     relevant_tables: list[RelevantTable]
     usage: TokenUsage

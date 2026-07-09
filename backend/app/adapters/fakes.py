@@ -146,9 +146,10 @@ class ScriptedLLMClient:
         self._rules = [(re.compile(pat, re.IGNORECASE), sql) for pat, sql in (rules or [])]
         self._default_sql = default_sql
 
-    def complete(self, *, system: str, user: str) -> ChatResult:
+    def complete(self, *, system: str, user: str, temperature: float = 0.0) -> ChatResult:
         # Match against the question only, not the surrounding schema text (which
         # would otherwise spuriously match column names like "status").
+        # ``temperature`` is accepted for interface parity but ignored (scripted).
         question = self._extract_question(user)
         for pattern, sql in self._rules:
             if pattern.search(question):

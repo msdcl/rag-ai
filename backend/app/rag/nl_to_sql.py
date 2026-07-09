@@ -47,6 +47,18 @@ def _format_schema_block(schemas: list[ScoredDocument]) -> str:
     return "\n\n".join(doc.document for doc in schemas)
 
 
+def _repair_block(previous_sql: str | None, previous_error: str | None) -> str:
+    """A correction instruction appended when a prior attempt failed."""
+    if not previous_sql or not previous_error:
+        return ""
+    return (
+        "\nYour previous attempt failed and must be corrected.\n"
+        f"Previous SQL: {previous_sql}\n"
+        f"Database error: {previous_error}\n"
+        "Rewrite the query to fix this error. Use only the schema above.\n"
+    )
+
+
 def generate_sql(
     llm: LLMClient,
     *,
@@ -54,11 +66,16 @@ def generate_sql(
     schemas: list[ScoredDocument],
     dialect: str,
     examples: list[FewShotExample] | None = None,
+    temperature: float = 0.0,
+    previous_sql: str | None = None,
+    previous_error: str | None = None,
 ) -> ChatResult:
     """Generate SQL for ``question`` grounded in the retrieved ``schemas``.
 
     When ``examples`` are supplied (dynamic few-shot), they are shown before the
-    question to demonstrate correct query idioms for this schema.
+    question. When ``previous_sql``/``previous_error`` are supplied (agent repair
+    loop), a correction instruction is appended so the model fixes its last
+    attempt. ``temperature`` > 0 draws diverse candidates for self-consistency.
     """
     examples_text = render_examples(examples or [])
     examples_block = f"\n{examples_text}\n" if examples_text else ""
@@ -69,5 +86,5 @@ def generate_sql(
         question=question,
     )
     system = messages[0].content
-    user = messages[1].content
-    return llm.complete(system=str(system), user=str(user))
+    user = str(messages[1].content) + _repair_block(previous_sql, previous_error)
+    return llm.complete(system=str(system), user=user, temperature=temperature)

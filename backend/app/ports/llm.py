@@ -21,10 +21,11 @@ class LLMClient(Protocol):
 
     model: str
 
-    def complete(self, *, system: str, user: str) -> ChatResult:
+    def complete(self, *, system: str, user: str, temperature: float = 0.0) -> ChatResult:
         """Return a completion for the given prompt.
 
-        Implementations must enforce timeouts and retries internally and raise
-        :class:`app.errors.LLMError` on unrecoverable failure.
+        ``temperature`` controls sampling randomness; > 0 is used to draw diverse
+        candidates for self-consistency. Implementations must enforce timeouts and
+        retries internally and raise :class:`app.errors.LLMError` on failure.
         """
         ...
